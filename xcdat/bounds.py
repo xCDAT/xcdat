@@ -622,7 +622,10 @@ class BoundsAccessor:
             timesteps = pd.to_datetime(timesteps)
             obj_type = pd.Timestamp
         elif _get_datetime_like_type(time) == cftime.datetime:
-            calendar = time.encoding["calendar"]
+            # Get the calendar from the `cftime` objects instead of the
+            # "calendar" encoding, which is not set for time coordinates created
+            # in memory or returned by some Xarray operations (e.g., `resample()`).
+            calendar = time.dt.calendar
             obj_type = get_date_type(calendar)
 
         if freq == "year":

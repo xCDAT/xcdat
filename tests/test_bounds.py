@@ -762,6 +762,50 @@ class TestAddTimeBounds:
 
         assert result.time_bnds.identical(expected_time_bnds)
 
+    def test_returns_bounds_for_cftime_time_coords_without_calendar_encoding(self):
+        # Time coordinates created in memory or returned by Xarray operations
+        # such as `resample()` do not have a "calendar" encoding.
+        ds = self.ds.copy()
+        ds = ds.drop_dims("time")
+        ds["time"] = xr.DataArray(
+            name="time",
+            data=np.array(
+                [
+                    cftime.DatetimeNoLeap(1850, 1, 1),
+                    cftime.DatetimeNoLeap(1850, 2, 1),
+                    cftime.DatetimeNoLeap(1850, 3, 1),
+                ],
+            ),
+            dims=["time"],
+            attrs={"axis": "T", "long_name": "time", "standard_name": "time"},
+        )
+
+        result = ds.bounds.add_time_bounds(method="freq")
+        expected_time_bnds = xr.DataArray(
+            name="time_bnds",
+            data=np.array(
+                [
+                    [
+                        cftime.DatetimeNoLeap(1850, 1, 1),
+                        cftime.DatetimeNoLeap(1850, 2, 1),
+                    ],
+                    [
+                        cftime.DatetimeNoLeap(1850, 2, 1),
+                        cftime.DatetimeNoLeap(1850, 3, 1),
+                    ],
+                    [
+                        cftime.DatetimeNoLeap(1850, 3, 1),
+                        cftime.DatetimeNoLeap(1850, 4, 1),
+                    ],
+                ],
+            ),
+            coords={"time": ds.time.assign_attrs({"bounds": "time_bnds"})},
+            dims=["time", "bnds"],
+            attrs={"xcdat_bounds": "True"},
+        )
+
+        assert result.time_bnds.identical(expected_time_bnds)
+
     def test_returns_bounds_for_cftime_time_coords_as_midpoints(self):
         ds = self.ds.copy()
         ds = ds.drop_dims("time")
