@@ -221,15 +221,19 @@ class TestAverage:
         assert result.identical(ref)
 
     @requires_dask
-    def test_spatial_average_for_lat_region_and_keep_weights_with_dask(self):
+    @pytest.mark.parametrize("bounds_dim_first", [False, True])
+    def test_spatial_average_for_lat_region_and_keep_weights_with_dask(
+        self, bounds_dim_first
+    ):
         ds = self.ds.copy(deep=True).chunk(2)
+        if bounds_dim_first:
+            ds["lat_bnds"] = ds.lat_bnds.transpose("bnds", "lat")
 
-        # Specifying axis as a str instead of list of str.
         result = ds.spatial.average(
             "ts", axis=["Y"], lat_bounds=(-5.0, 5), keep_weights=True
         )
 
-        expected = self.ds.copy(deep=True)
+        expected = ds.copy(deep=True)
         expected["ts"] = xr.DataArray(
             data=np.array(
                 [[2.25, 2.25, 2.25, 2.25], [1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0]]
@@ -512,19 +516,29 @@ class TestGetWeights:
         with pytest.raises(ValueError):
             self.ds.spatial._get_longitude_weights(domain_bounds, region_bounds=None)
 
-    def test_raises_error_if_dataset_has_multiple_bounds_variables_for_an_axis(self):
+    @pytest.mark.parametrize("bounds_dim_first", [False, True])
+    def test_data_var_selects_from_multiple_bounds_variables_for_an_axis(
+        self, bounds_dim_first
+    ):
         ds = self.ds.copy(deep=True)
+        ds["lat2"] = xr.DataArray(
+            [-60, -15, 45],
+            dims="lat2",
+            attrs={**ds.lat.attrs, "bounds": "lat_bnds2"},
+        )
+        ds["lat_bnds2"] = (("lat2", "bnds"), [[-90, -30], [-30, 0], [0, 90]])
+        ds["other"] = ("lat2", [1, 2, 3])
+        if bounds_dim_first:
+            ds["lat_bnds2"] = ds.lat_bnds2.transpose("bnds", "lat2")
 
-        # Create a second "Y" axis dimension and associated bounds
-        ds["lat2"] = ds.lat.copy()
-        ds["lat2"].name = "lat2"
-        ds["lat2"].attrs["bounds"] = "lat_bnds2"
-        ds["lat_bnds2"] = ds.lat_bnds.copy()
-        ds["lat_bnds2"].name = "lat_bnds2"
+        with pytest.raises(TypeError, match="multiple bounds"):
+            ds.spatial.get_weights(axis=["Y"])
 
-        # Check raises error when there are > 1 bounds for the dataset.
-        with pytest.raises(TypeError):
-            ds.spatial.get_weights(axis=["Y", "X"])
+        result = ds.spatial.get_weights(axis=["Y"], data_var="other")
+        expected = xr.DataArray(
+            [0.5, 0.5, 1.0], coords={"lat2": ds.lat2}, dims="lat2", name="lat2_wts"
+        )
+        xr.testing.assert_allclose(result, expected)
 
     def test_data_var_weights_for_region_in_lat_and_lon_domains(self):
         ds = self.ds.copy(deep=True)
@@ -589,12 +603,38 @@ class TestGetWeights:
 
         xr.testing.assert_allclose(result, expected)
 
-    def test_raises_error_if_bounds_have_extra_dims(self):
+    @pytest.mark.parametrize("bounds_dim_first", [False, True])
+    def test_longitude_weights_and_average_without_prime_meridian_cell(
+        self, bounds_dim_first
+    ):
+        ds = xr.Dataset(
+            data_vars={
+                "ts": ("lon", [1, 2, 4]),
+                "lon_bnds": (("lon", "nv"), [[10, 20], [20, 40], [40, 70]]),
+            },
+            coords={"lon": ("lon", [15, 30, 55], self.ds.lon.attrs)},
+        )
+        if bounds_dim_first:
+            ds["lon_bnds"] = ds.lon_bnds.transpose("nv", "lon")
+
+        weights = ds.spatial.get_weights(axis=["X"])
+        expected = xr.DataArray(
+            [10, 20, 30], coords={"lon": ds.lon}, dims="lon", name="lon_wts"
+        )
+        xr.testing.assert_allclose(weights, expected)
+        xr.testing.assert_allclose(
+            ds.spatial.average("ts", axis=["X"]).ts, xr.DataArray(17 / 6)
+        )
+
+    @pytest.mark.parametrize("bounds_var", ["lat_bnds", "lon_bnds"])
+    def test_raises_error_if_bounds_have_extra_dims(self, bounds_var):
         ds = self.ds.copy(deep=True)
-        ds["lat_bnds"] = ds.lat_bnds.expand_dims(time=ds.time)
+        ds[bounds_var] = ds[bounds_var].expand_dims(time=ds.time)
 
         with pytest.raises(ValueError, match="exactly one more dimension"):
             ds.spatial.get_weights(axis=["Y", "X"])
+        with pytest.raises(ValueError, match="exactly one more dimension"):
+            ds.spatial.average("ts", axis=["Y", "X"])
 
     def test_dataset_weights_for_region_in_lat_domain(self):
         result = self.ds.spatial.get_weights(
@@ -634,16 +674,15 @@ class TestGetWeights:
 
         xr.testing.assert_allclose(result, expected)
 
+    @pytest.mark.parametrize("bounds_dim_first", [False, True])
     def test_dataset_weights_for_region_in_lon_domain_with_region_spanning_p_meridian(
-        self,
+        self, bounds_dim_first
     ):
         ds = self.ds.copy(deep=True)
+        if bounds_dim_first:
+            ds["lon_bnds"] = ds.lon_bnds.transpose("bnds", "lon")
 
-        result = ds.spatial._get_longitude_weights(
-            domain_bounds=ds.lon_bnds,
-            # Region spans prime meridian.
-            region_bounds=np.array([359, 1]),
-        )
+        result = ds.spatial.get_weights(axis=["X"], lon_bounds=(359, 1))
         expected = xr.DataArray(
             data=np.array([1.875, 0.0625, 0.0, 0.0625]),
             coords={"lon": ds.lon},
