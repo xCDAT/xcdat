@@ -2,6 +2,23 @@
 History
 =======
 
+v0.11.6 (04 December 2026)
+--------------------------
+
+This patch release fixes incomplete-season handling for sub-monthly data,
+spatial weights when the bounds dimension comes first, and time bounds for
+``cftime`` coordinates without a calendar encoding.
+
+Bug Fixes
+~~~~~~~~~
+
+- Fix dropping incomplete seasons for sub-monthly data by Mark L. Morrissey in https://github.com/xCDAT/xcdat/pull/856
+- Fix spatial weights when the bounds dimension comes first by maoji-y in https://github.com/xCDAT/xcdat/pull/857
+- Fix time bounds for ``cftime`` coordinates without a calendar encoding by Johnson K C in https://github.com/xCDAT/xcdat/pull/859
+
+**Full Changelog**: https://github.com/xCDAT/xcdat/compare/v0.11.5...v0.11.6
+
+
 v0.11.5 (08 October 2026)
 -------------------------
 
