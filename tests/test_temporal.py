@@ -2772,6 +2772,19 @@ class TestClimatology:
 
         xr.testing.assert_identical(result, expected)
 
+    def test_weighted_monthly_climatology_with_keep_weights(self):
+        ds = self.ds.isel(time=slice(12))
+
+        result = ds.temporal.climatology("ts", "month", keep_weights=True)
+
+        expected = xr.DataArray(
+            np.ones(12),
+            coords={"time_original": ds.time.rename({"time": "time_original"})},
+            dims="time_original",
+            name="time_wts",
+        )
+        xr.testing.assert_identical(result.time_wts, expected)
+
     def test_unweighted_monthly_climatology(self):
         result = self.ds.temporal.climatology("ts", "month", weighted=False)
 
@@ -3634,6 +3647,8 @@ class TestDepartures:
         )
         ds.time.encoding["calendar"] = "standard"
         ds = ds.bounds.add_time_bounds(method="freq", freq="month")
+        # The temporary coordinate name must not shadow an existing variable.
+        ds["_time_original"] = 1
 
         result = ds.temporal.departures(
             "ts",
@@ -3645,6 +3660,7 @@ class TestDepartures:
             },
         )
 
+        xr.testing.assert_identical(result["_time_original"], ds["_time_original"])
         expected_time = time[10:15].append(time[22:27])
         np.testing.assert_array_equal(result.time_original.values, expected_time)
         np.testing.assert_allclose(

@@ -932,17 +932,9 @@ class TemporalAccessor:
             mode, freq, weighted, reference_period, season_config, min_weight
         )
 
-        # Carry the source timestamps through seasonal filtering and shifting so
-        # retained weights can be labeled with the samples they came from.
         original_time = None
         if freq == "season" and keep_weights:
-            coord = f"_{self.dim}_original"
-            while coord in ds.variables or coord in ds.dims:
-                coord = f"_{coord}"
-            ds = ds.assign_coords({coord: ds[self.dim].variable})
-            ds = self._preprocess_dataset(ds)
-            original_time = ds[coord].variable
-            ds = ds.drop_vars(coord)
+            ds, original_time = self._preprocess_with_original_time(ds)
         else:
             ds = self._preprocess_dataset(ds)
 
@@ -1173,6 +1165,35 @@ class TemporalAccessor:
         c_seasons = {"".join(months): months for months in custom_seasons}
 
         return c_seasons
+
+    def _preprocess_with_original_time(
+        self, ds: xr.Dataset
+    ) -> tuple[xr.Dataset, xr.Variable]:
+        """Preprocess the dataset while preserving the original timestamps.
+
+        Parameters
+        ----------
+        ds : xr.Dataset
+            The dataset before preprocessing.
+
+        Returns
+        -------
+        xr.Dataset
+            The preprocessed dataset.
+        xr.Variable
+            The original timestamps of the retained samples.
+        """
+        coord = f"_{self.dim}_original"
+
+        while coord in ds.variables or coord in ds.dims:
+            coord = f"_{coord}"
+
+        ds = ds.assign_coords({coord: ds[self.dim].variable})
+        ds = self._preprocess_dataset(ds)
+
+        original_time = ds[coord].variable
+
+        return ds.drop_vars(coord), original_time
 
     def _preprocess_dataset(self, ds: xr.Dataset) -> xr.Dataset:
         """Preprocess the dataset based on averaging settings.
