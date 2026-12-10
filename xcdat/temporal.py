@@ -1305,7 +1305,7 @@ class TemporalAccessor:
 
             if 1 in month_ints and month_ints.index(1) != 0:
                 span_months.extend(month_ints[: month_ints.index(1)])
-            break
+                break
 
         if not span_months:
             return ds_new

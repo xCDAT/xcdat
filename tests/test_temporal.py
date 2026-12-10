@@ -1509,6 +1509,43 @@ class TestGroupAverage:
         xr.testing.assert_allclose(result, expected)
         assert result.ts.attrs == expected.ts.attrs
 
+    @pytest.mark.parametrize("spanning_season_first", [True, False])
+    def test_custom_year_spanning_season_order(self, spanning_season_first):
+        time = pd.date_range("2000-01-01", periods=48, freq="MS")
+        ds = xr.Dataset(
+            {"ts": ("time", np.arange(48.0))},
+            coords={"time": ("time", time, {"axis": "T"})},
+        ).bounds.add_missing_bounds(axes=["T"])
+        seasons = [
+            ["Dec", "Jan", "Feb", "Mar"],
+            ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"],
+        ]
+        if not spanning_season_first:
+            seasons.reverse()
+
+        result = ds.temporal.group_average(
+            "ts",
+            "season",
+            season_config={
+                "custom_seasons": seasons,
+                "drop_incomplete_seasons": True,
+            },
+        )
+        djfm = result.ts.where(result.time.dt.month == 2, drop=True)
+
+        # DJFM 2001 uses Dec 2000 through Mar 2001; later years add 12 each.
+        first_mean = np.average([11, 12, 13, 14], weights=[31, 31, 28, 31])
+        expected = xr.DataArray(
+            first_mean + np.array([0, 12, 24]),
+            dims="time",
+            coords={
+                "time": [
+                    cftime.DatetimeGregorian(year, 2, 1) for year in range(2001, 2004)
+                ]
+            },
+        )
+        xr.testing.assert_allclose(djfm, expected)
+
     def test_weighted_monthly_averages(self):
         ds = self.ds.copy()
 
