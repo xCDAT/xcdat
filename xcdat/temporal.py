@@ -860,13 +860,14 @@ class TemporalAccessor:
         )
         self._set_data_var_attrs(data_var)
 
-        # 2. Copy the original dataset and preprocess (if needed) for reuse.
+        # 2. Prepare the input for the observational and climatology branches.
         # ----------------------------------------------------------------------
         ds = self._dataset.copy()
 
-        # Preprocess ahead of time to avoid needing to preprocess again when
-        # calling the group average or climatology APIs in step #3.
-        ds = self._preprocess_dataset(ds)
+        # The seasonal branches each preprocess their input, including shifting
+        # months into the next year. Do not shift those months here as well.
+        if freq != "season":
+            ds = self._preprocess_dataset(ds)
 
         # 3. Get the observational data variable.
         # ----------------------------------------------------------------------
@@ -876,10 +877,9 @@ class TemporalAccessor:
         # `TemporalAccessor`, which is set by step #1.
         ds_obs = ds.copy()
 
-        # Group averaging is only required if the dataset's frequency (input)
-        # differs from the `freq` arg (output).
-        inferred_freq = _infer_freq(ds[self.dim])
-        if inferred_freq != freq:
+        # Always group seasonal data; frequency inference does not return season.
+        # Otherwise, only group when the input and output frequencies differ.
+        if freq == "season" or _infer_freq(ds[self.dim]) != freq:
             ds_obs = ds_obs.temporal.group_average(
                 data_var,
                 freq,
@@ -932,8 +932,11 @@ class TemporalAccessor:
             mode, freq, weighted, reference_period, season_config, min_weight
         )
 
-        # Preprocess the dataset based on method argument values.
-        ds = self._preprocess_dataset(ds)
+        original_time = None
+        if freq == "season" and keep_weights:
+            ds, original_time = self._preprocess_with_original_time(ds)
+        else:
+            ds = self._preprocess_dataset(ds)
 
         if self._mode == "average":
             dv_avg = self._average(ds, data_var, skipna=skipna)
@@ -948,7 +951,7 @@ class TemporalAccessor:
         ds[dv_avg.name] = dv_avg
 
         if keep_weights:
-            ds = self._keep_weights(ds)
+            ds = self._keep_weights(ds, original_time)
 
         return ds
 
@@ -1162,6 +1165,35 @@ class TemporalAccessor:
         c_seasons = {"".join(months): months for months in custom_seasons}
 
         return c_seasons
+
+    def _preprocess_with_original_time(
+        self, ds: xr.Dataset
+    ) -> tuple[xr.Dataset, xr.Variable]:
+        """Preprocess the dataset while preserving the original timestamps.
+
+        Parameters
+        ----------
+        ds : xr.Dataset
+            The dataset before preprocessing.
+
+        Returns
+        -------
+        xr.Dataset
+            The preprocessed dataset.
+        xr.Variable
+            The original timestamps of the retained samples.
+        """
+        coord = f"_{self.dim}_original"
+
+        while coord in ds.variables or coord in ds.dims:
+            coord = f"_{coord}"
+
+        ds = ds.assign_coords({coord: ds[self.dim].variable})
+        ds = self._preprocess_dataset(ds)
+
+        original_time = ds[coord].variable
+
+        return ds.drop_vars(coord), original_time
 
     def _preprocess_dataset(self, ds: xr.Dataset) -> xr.Dataset:
         """Preprocess the dataset based on averaging settings.
@@ -2119,7 +2151,9 @@ class TemporalAccessor:
 
         return np.array(dates)
 
-    def _keep_weights(self, ds: xr.Dataset) -> xr.Dataset:
+    def _keep_weights(
+        self, ds: xr.Dataset, original_time: xr.Variable | None = None
+    ) -> xr.Dataset:
         """Keep the weights in the dataset.
 
         The labeled time coordinates for the weights are replaced with the
@@ -2130,6 +2164,8 @@ class TemporalAccessor:
         ----------
         ds : xr.Dataset
             The dataset.
+        original_time : xr.Variable | None, optional
+            Original timestamps of retained samples after seasonal preprocessing.
 
         Returns
         -------
@@ -2137,7 +2173,9 @@ class TemporalAccessor:
             The dataset with the weights used for averaging.
         """
         if self._mode in ["group_average", "climatology"]:
-            weights = self._weights.assign_coords({self.dim: self._dataset[self.dim]})
+            if original_time is None:
+                original_time = self._dataset[self.dim].variable
+            weights = self._weights.assign_coords({self.dim: original_time})
             weights = weights.rename({self.dim: f"{self.dim}_original"})
         else:
             weights = self._weights

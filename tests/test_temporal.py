@@ -2772,6 +2772,19 @@ class TestClimatology:
 
         xr.testing.assert_identical(result, expected)
 
+    def test_weighted_monthly_climatology_with_keep_weights(self):
+        ds = self.ds.isel(time=slice(12))
+
+        result = ds.temporal.climatology("ts", "month", keep_weights=True)
+
+        expected = xr.DataArray(
+            np.ones(12),
+            coords={"time_original": ds.time.rename({"time": "time_original"})},
+            dims="time_original",
+            name="time_wts",
+        )
+        xr.testing.assert_identical(result.time_wts, expected)
+
     def test_unweighted_monthly_climatology(self):
         result = self.ds.temporal.climatology("ts", "month", weighted=False)
 
@@ -3396,11 +3409,11 @@ class TestDepartures:
         time = xr.DataArray(
             data=np.array(
                 [
-                    "1999-12-16T00:00:00.000000000",  # DJF
-                    "2000-01-16T12:00:00.000000000",  # DJF
-                    "2000-02-15T12:00:00.000000000",  # DJF
-                    "2000-03-16T12:00:00.000000000",  # MAM
-                    "2000-06-16T00:00:00.000000000",  # JJA
+                    "2000-12-16T00:00:00.000000000",  # 2001 DJF
+                    "2000-01-16T12:00:00.000000000",  # 2000 DJF
+                    "2000-02-15T12:00:00.000000000",  # 2000 DJF
+                    "2000-03-16T12:00:00.000000000",  # 2000 MAM
+                    "2000-06-16T00:00:00.000000000",  # 2000 JJA
                 ],
                 dtype="datetime64[ns]",
             ),
@@ -3417,7 +3430,7 @@ class TestDepartures:
             name="time_bnds",
             data=np.array(
                 [
-                    ["1999-12-01T00:00:00.000000000", "2000-01-01T00:00:00.000000000"],
+                    ["2000-12-01T00:00:00.000000000", "2001-01-01T00:00:00.000000000"],
                     ["2000-01-01T00:00:00.000000000", "2000-02-01T00:00:00.000000000"],
                     ["2000-02-01T00:00:00.000000000", "2000-03-01T00:00:00.000000000"],
                     ["2000-03-01T00:00:00.000000000", "2000-04-01T00:00:00.000000000"],
@@ -3442,7 +3455,7 @@ class TestDepartures:
             attrs={"test_attr": "test"},
         )
 
-        result = ds.temporal.departures(
+        result = ds.sortby("time").temporal.departures(
             "ts",
             "season",
             season_config={"dec_mode": "DJF"},
@@ -3626,6 +3639,34 @@ class TestDepartures:
         xr.testing.assert_allclose(result, expected)
         assert result.ts.attrs == expected.ts.attrs
 
+    def test_custom_seasonal_departures_keep_weights_after_filtering(self):
+        time = pd.date_range("2000-01-01", periods=36, freq="MS")
+        ds = xr.Dataset(
+            {"ts": ("time", np.arange(36.0))},
+            coords={"time": ("time", time, {"axis": "T"})},
+        )
+        ds.time.encoding["calendar"] = "standard"
+        ds = ds.bounds.add_time_bounds(method="freq", freq="month")
+        # The temporary coordinate name must not shadow an existing variable.
+        ds["_time_original"] = 1
+
+        result = ds.temporal.departures(
+            "ts",
+            "season",
+            keep_weights=True,
+            season_config={
+                "custom_seasons": [["Nov", "Dec", "Jan", "Feb", "Mar"]],
+                "drop_incomplete_seasons": True,
+            },
+        )
+
+        xr.testing.assert_identical(result["_time_original"], ds["_time_original"])
+        expected_time = time[10:15].append(time[22:27])
+        np.testing.assert_array_equal(result.time_original.values, expected_time)
+        np.testing.assert_allclose(
+            result.time_wts.values, expected_time.days_in_month / 302
+        )
+
     def test_unweighted_seasonal_departures_with_DJF(self):
         ds = self.ds.copy()
 
@@ -3676,6 +3717,56 @@ class TestDepartures:
         )
 
         xr.testing.assert_identical(result, expected)
+
+    @pytest.mark.parametrize(
+        "season_config, reference_period, expected_values",
+        [
+            pytest.param({"dec_mode": "DJF"}, None, [-6.0, 6.0], id="djf"),
+            pytest.param(
+                {"custom_seasons": [["Nov", "Dec", "Jan", "Feb", "Mar"]]},
+                None,
+                [-6.0, 6.0],
+                id="custom-nov-mar",
+            ),
+            pytest.param(
+                {"dec_mode": "DJF"},
+                ("2000-12-01", "2001-02-28"),
+                [0.0, 12.0],
+                id="djf-reference-period",
+            ),
+        ],
+    )
+    def test_seasonal_departures_across_years(
+        self, season_config, reference_period, expected_values
+    ):
+        time = pd.date_range("2000-01-01", periods=36, freq="MS")
+        ds = xr.Dataset(
+            {"ts": ("time", np.arange(36.0))},
+            coords={"time": ("time", time, {"axis": "T"})},
+        )
+        ds.time.encoding["calendar"] = "standard"
+
+        result = ds.temporal.departures(
+            "ts",
+            "season",
+            weighted=False,
+            reference_period=reference_period,
+            season_config={**season_config, "drop_incomplete_seasons": True},
+        )
+        winter = result.ts.where(result.time.dt.month == 1, drop=True)
+        expected = xr.DataArray(
+            expected_values,
+            dims="time",
+            coords={
+                "time": [
+                    cftime.DatetimeGregorian(2001, 1, 1),
+                    cftime.DatetimeGregorian(2002, 1, 1),
+                ]
+            },
+            name="ts",
+        )
+
+        xr.testing.assert_allclose(winter, expected)
 
     def test_unweighted_seasonal_departures_with_JFD(self):
         ds = self.ds.copy()
