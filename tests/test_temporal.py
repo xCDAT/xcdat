@@ -2785,6 +2785,40 @@ class TestClimatology:
         )
         xr.testing.assert_identical(result.time_wts, expected)
 
+    def test_weighted_monthly_climatology_keeps_weights_for_reference_period(self):
+        edges = pd.date_range("2000-01-01", periods=16, freq="MS")
+        ds = xr.Dataset(
+            {
+                "ts": ("time", np.arange(edges.size - 1, dtype=float)),
+                "time_bnds": (
+                    ("time", "bnds"),
+                    np.column_stack((edges[:-1], edges[1:])),
+                ),
+            },
+            coords={"time": ("time", edges[:-1], {"axis": "T", "bounds": "time_bnds"})},
+        )
+        ds.time.encoding["calendar"] = "standard"
+
+        result = ds.temporal.climatology(
+            "ts",
+            "month",
+            keep_weights=True,
+            reference_period=("2000-02-01", "2001-02-28"),
+        )
+
+        expected_time = ds.time.isel(time=slice(1, -1)).rename(
+            {"time": "time_original"}
+        )
+        expected_weights = np.ones(13)
+        expected_weights[[0, -1]] = [29 / 57, 28 / 57]
+        expected = xr.DataArray(
+            expected_weights,
+            coords={"time_original": expected_time},
+            dims="time_original",
+            name="time_wts",
+        )
+        xr.testing.assert_allclose(result.time_wts, expected)
+
     def test_unweighted_monthly_climatology(self):
         result = self.ds.temporal.climatology("ts", "month", weighted=False)
 
@@ -3001,6 +3035,26 @@ class TestClimatology:
             )
 
             xr.testing.assert_identical(result, expected)
+
+    def test_weighted_daily_climatology_keeps_weights_after_dropping_leap_day(self):
+        time = pd.date_range("2000-02-28", periods=4, freq="D")
+        ds = xr.Dataset(
+            {"ts": ("time", np.arange(4, dtype=float))},
+            coords={"time": ("time", time, {"axis": "T"})},
+        )
+        ds.time.encoding["calendar"] = "standard"
+        ds = ds.bounds.add_time_bounds(method="freq", freq="day")
+
+        result = ds.temporal.climatology("ts", "day", keep_weights=True)
+
+        expected_time = ds.time.isel(time=[0, 2, 3]).rename({"time": "time_original"})
+        expected = xr.DataArray(
+            [1.0, 1.0, 1.0],
+            coords={"time_original": expected_time},
+            dims="time_original",
+            name="time_wts",
+        )
+        xr.testing.assert_identical(result.time_wts, expected)
 
     def test_unweighted_daily_climatology(self):
         result = self.ds.temporal.climatology("ts", "day", weighted=False)
