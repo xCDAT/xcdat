@@ -933,7 +933,7 @@ class TemporalAccessor:
         )
 
         original_time = None
-        if freq == "season" and keep_weights:
+        if keep_weights and (freq == "season" or mode == "climatology"):
             ds, original_time = self._preprocess_with_original_time(ds)
         else:
             ds = self._preprocess_dataset(ds)
@@ -2165,7 +2165,7 @@ class TemporalAccessor:
         ds : xr.Dataset
             The dataset.
         original_time : xr.Variable | None, optional
-            Original timestamps of retained samples after seasonal preprocessing.
+            Original timestamps of retained samples after preprocessing.
 
         Returns
         -------
