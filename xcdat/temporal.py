@@ -1349,6 +1349,7 @@ class TemporalAccessor:
         shifted_time = xr.apply_ufunc(shift_func, time_coords, vectorize=True)
 
         shifted_time_span_only = xr.where(indexes, shifted_time, time_coords)
+        shifted_time_span_only.attrs = time_coords.attrs.copy()
         shifted_time_span_only.encoding = time_coords.encoding.copy()
 
         ds_new = ds_new.assign_coords({self.dim: shifted_time_span_only})
@@ -1394,6 +1395,7 @@ class TemporalAccessor:
         shifted_time = xr.apply_ufunc(shift_func, time_coords, vectorize=True)
 
         shifted_time_dec_only = xr.where(is_december, shifted_time, time_coords)
+        shifted_time_dec_only.attrs = time_coords.attrs.copy()
         shifted_time_dec_only.encoding = time_coords.encoding.copy()
 
         ds_new = ds_new.assign_coords({self.dim: shifted_time_dec_only})
@@ -1830,10 +1832,12 @@ class TemporalAccessor:
         weights: xr.DataArray = grouped_time_lengths / grouped_time_lengths.sum()
         weights.name = f"{self.dim}_wts"
 
-        # Drop attributes from weights to avoid unintended propagation,
-        # as the new default behavior for Xarray as of version 2025.11.0
-        # is to keep attributes by default (including arithmetic operations).
-        weights = weights.drop_attrs()
+        # Clear inherited attributes without changing the source coordinates.
+        # Older supported Xarray releases lack DataArray.drop_attrs().
+        weights = weights.copy(deep=False)
+        weights.attrs = {}
+        for coord in weights.coords.values():
+            coord.attrs = {}
 
         return weights
 
@@ -1859,7 +1863,8 @@ class TemporalAccessor:
             dv_gb = dv.groupby(f"{self.dim}.{self._freq}")
         else:
             dv = dv.assign_coords({self.dim: self._labeled_time})
-            dv_gb = dv.groupby(self.dim)
+            # Older Xarray versions squeeze the time dimension of singleton groups.
+            dv_gb = dv.groupby(self.dim, squeeze=False)
 
         return dv_gb
 

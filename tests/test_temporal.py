@@ -634,16 +634,16 @@ class TestGroupAverage:
         assert result.ts.attrs == expected.ts.attrs
         assert result.time.attrs == expected.time.attrs
 
-    def test_weighted_seasonal_averages_with_DJF(
-        self,
-    ):
+    @pytest.mark.parametrize("keep_attrs", [True, False])
+    def test_weighted_seasonal_averages_with_DJF(self, keep_attrs):
         ds = self.ds.copy()
 
-        result = ds.temporal.group_average(
-            "ts",
-            "season",
-            season_config={"dec_mode": "DJF", "drop_incomplete_seasons": False},
-        )
+        with xr.set_options(keep_attrs=keep_attrs):
+            result = ds.temporal.group_average(
+                "ts",
+                "season",
+                season_config={"dec_mode": "DJF", "drop_incomplete_seasons": False},
+            )
         expected = ds.copy()
         expected = expected.drop_dims("time")
         expected["ts"] = xr.DataArray(
@@ -1449,8 +1449,9 @@ class TestGroupAverage:
 
         xr.testing.assert_identical(result, expected)
 
+    @pytest.mark.parametrize("keep_attrs", [True, False])
     def test_weighted_custom_seasonal_averages_with_seasons_spanning_calendar_years(
-        self,
+        self, keep_attrs
     ):
         ds = self.ds.copy()
         new_time = np.array(
@@ -1469,11 +1470,12 @@ class TestGroupAverage:
             ["Nov", "Dec", "Jan", "Feb", "Mar"],
         ]
 
-        result = ds.temporal.group_average(
-            "ts",
-            "season",
-            season_config={"custom_seasons": custom_seasons},
-        )
+        with xr.set_options(keep_attrs=keep_attrs):
+            result = ds.temporal.group_average(
+                "ts",
+                "season",
+                season_config={"custom_seasons": custom_seasons},
+            )
         expected = ds.copy()
         expected = expected.drop_dims("time")
         expected["ts"] = xr.DataArray(
