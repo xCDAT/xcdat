@@ -993,6 +993,41 @@ class TestGroupAverage:
         assert np.all(djf.values > 4.0)
         assert np.all(djf.values < 6.0)
 
+    @pytest.mark.parametrize("use_cftime", [True, False])
+    @pytest.mark.parametrize(
+        "season_config, expected_time, expected_data",
+        [
+            # DJF: December is shifted; Feb. 29 is not.
+            (
+                {"dec_mode": "DJF"},
+                [(2000, 1), (2000, 4), (2001, 1)],
+                [(31 * 1 + 29 * 2) / 60, 3.0, 12.0],
+            ),
+            # Feb. 29 is in a shifted month, but not in a leap year afterwards.
+            (
+                {"custom_seasons": [["Feb", "Mar", "Dec", "Jan"]]},
+                [(2000, 12), (2001, 12)],
+                [1.0, (29 * 2 + 31 * 3 + 31 * 12) / 91],
+            ),
+        ],
+    )
+    def test_seasonal_averages_on_daily_data_with_leap_day(
+        self, season_config, expected_time, expected_data, use_cftime
+    ):
+        time = xr.date_range(
+            "2000-01-01", "2000-12-31", calendar="standard", use_cftime=use_cftime
+        )
+        ds = xr.Dataset(coords={"time": ("time", time, {"axis": "T"})})
+        ds.time.encoding["calendar"] = "standard"
+        ds["ts"] = ds.time.dt.month.astype(float)
+        ds = ds.isel(time=ds.time.dt.month.isin([1, 2, 3, 12]))
+        ds = ds.bounds.add_time_bounds(method="freq", freq="day")
+
+        result = ds.temporal.group_average("ts", "season", season_config=season_config)
+
+        assert [(t.year, t.month) for t in result.time.values] == expected_time
+        np.testing.assert_allclose(result.ts, expected_data)
+
     def test_climatology_with_DJF_drop_incomplete_seasons_on_daily_data(self):
         ds = self._daily_month_dataset()
 

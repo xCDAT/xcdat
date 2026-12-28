@@ -1432,9 +1432,13 @@ class TemporalAccessor:
         Returns
         -------
         cftime.datetime
-            The cftime.datetime object with the year incremented by 1.
+            The cftime.datetime object with the year incremented by 1. If the
+            day does not exist in the next year (Feb. 29), the last day of the
+            month is used, which is consistent with ``pd.DateOffset(years=1)``.
         """
-        return time.replace(year=time.year + 1)
+        next_year = time.replace(year=time.year + 1, day=1)
+
+        return next_year.replace(day=min(time.day, next_year.daysinmonth))
 
     def _shift_datetime_year(self, time) -> pd.Timestamp:
         """
