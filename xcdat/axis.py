@@ -250,9 +250,12 @@ def center_times(dataset: xr.Dataset) -> xr.Dataset:
             coord_bounds = None
 
         if coord_bounds is not None:
+            # Move the bounds dimension last in case it is stored first
+            # (e.g., ``(bnds, time)``) before indexing the bounds by position.
+            bounds_values = coord_bounds.transpose(*coord.dims, ...)
             lower_bounds, upper_bounds = (
-                coord_bounds[:, 0].data,
-                coord_bounds[:, 1].data,
+                bounds_values[:, 0].data,
+                bounds_values[:, 1].data,
             )
             bounds_diffs: np.timedelta64 = (upper_bounds - lower_bounds) / 2
             bounds_mids: np.ndarray = lower_bounds + bounds_diffs
