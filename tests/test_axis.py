@@ -653,6 +653,55 @@ class TestCenterTimes:
 
         assert result.identical(expected)
 
+    def test_returns_time_coords_as_the_midpoint_with_bounds_dim_first(self):
+        time_bnds = np.array(
+            [
+                ["2000-01-01T00:00:00.000000000", "2000-02-01T00:00:00.000000000"],
+                ["2000-02-01T00:00:00.000000000", "2000-03-01T00:00:00.000000000"],
+                ["2000-03-01T00:00:00.000000000", "2000-04-01T00:00:00.000000000"],
+            ],
+            dtype="datetime64[ns]",
+        )
+        ds = xr.Dataset(
+            data_vars={
+                "time_bnds": xr.DataArray(
+                    name="time_bnds",
+                    data=time_bnds.T,
+                    dims=["bnds", "time"],
+                    attrs={"xcdat_bounds": "True"},
+                ),
+            },
+            coords={
+                "time": xr.DataArray(
+                    name="time",
+                    data=np.array(
+                        [
+                            "2000-01-31T12:00:00.000000000",
+                            "2000-02-29T12:00:00.000000000",
+                            "2000-03-31T12:00:00.000000000",
+                        ],
+                        dtype="datetime64[ns]",
+                    ),
+                    dims="time",
+                    attrs={"axis": "T", "standard_name": "time", "bounds": "time_bnds"},
+                ),
+            },
+        )
+
+        result = center_times(ds)
+
+        expected_time = np.array(
+            [
+                "2000-01-16T12:00:00.000000000",
+                "2000-02-15T12:00:00.000000000",
+                "2000-03-16T12:00:00.000000000",
+            ],
+            dtype="datetime64[ns]",
+        )
+        np.testing.assert_array_equal(result.time.values, expected_time)
+        assert result.time_bnds.dims == ("bnds", "time")
+        np.testing.assert_array_equal(result.time_bnds.values, time_bnds.T)
+
 
 class TestSwapLonAxis:
     def test_raises_error_if_no_longitude_axis_exists(self):
